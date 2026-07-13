@@ -334,7 +334,7 @@
                     <div class="day-chip">Today</div>
                     <div class="empty" data-empty>
                         <strong>Ask about any product</strong>
-                        <p>Type a product name below to see price, description, and quantity in stock.</p>
+                        <p>Type a product name, or ask for “lowest price” / “highest price” to see details and stock.</p>
                     </div>
                 </div>
 
@@ -345,7 +345,7 @@
                             data-input
                             type="text"
                             name="message"
-                            placeholder="Product name"
+                            placeholder="Product name, lowest price, highest price…"
                             autocomplete="off"
                         />
                         <button type="submit" data-submit aria-label="Send">
