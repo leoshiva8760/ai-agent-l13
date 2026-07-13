@@ -1,58 +1,221 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# AI Agent L13
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Laravel 13 app with a **Product Chat** UI and a Laravel AI `SalesAssistant` agent. Type a product name in the chat to look up price, description, and stock quantity from the local database.
 
-## About Laravel
+## Features
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- Messenger-style chat page at `/chat-bot`
+- Product lookup API: `POST /products/lookup`
+- Sample ecommerce catalog (products, categories, orders)
+- Optional Laravel AI agent (`SalesAssistant`) with provider failover (OpenAI → DeepSeek → Gemini)
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Requirements
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- PHP **8.3+**
+- Composer
+- Node.js & npm (optional; only needed if you build Vite assets)
+- SQLite (default) or MySQL/PostgreSQL
 
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+## Quick setup
 
 ```bash
-composer require laravel/boost --dev
+# 1. Clone
+git clone git@github.com:leoshiva8760/ai-agent-l13.git
+cd ai-agent-l13
 
-php artisan boost:install
+# 2. Install PHP dependencies
+composer install
+
+# 3. Environment
+cp .env.example .env
+php artisan key:generate
+
+# 4. SQLite database (default)
+touch database/database.sqlite
+
+# 5. Migrate + seed sample products
+php artisan migrate --seed
+
+# 6. Start the app
+php artisan serve
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Open:
 
-## Contributing
+- Home: [http://127.0.0.1:8000](http://127.0.0.1:8000)
+- Product Chat: [http://127.0.0.1:8000/chat-bot](http://127.0.0.1:8000/chat-bot)
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+One-liner alternative (uses Composer’s `setup` script, then seed):
 
-## Code of Conduct
+```bash
+composer setup
+php artisan db:seed
+php artisan serve
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Environment variables
 
-## Security Vulnerabilities
+Copy `.env.example` to `.env` and set at least:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+| Variable | Purpose |
+|----------|---------|
+| `APP_KEY` | Generated by `php artisan key:generate` |
+| `DB_CONNECTION` | Defaults to `sqlite` |
+| `GEMINI_API_KEY` | Used by the AI agent (current default provider) |
+| `OPENAI_API_KEY` | Optional AI failover |
+| `DEEPSEEK_API_KEY` | Optional AI failover |
+
+Product Chat lookup **does not** require AI keys. It reads from the database only.
+
+AI agent chat (`POST /chat-bot`) needs at least one provider key with available credit/quota.
+
+Example `.env` snippets:
+
+```env
+DB_CONNECTION=sqlite
+
+GEMINI_API_KEY=your-gemini-key
+OPENAI_API_KEY=your-openai-key
+DEEPSEEK_API_KEY=your-deepseek-key
+```
+
+Provider config lives in `config/ai.php`. The `SalesAssistant` agent provider list is set in `app/Ai/Agents/SalesAssistant.php`.
+
+## Sample products
+
+After seeding, try names such as:
+
+- Wireless Earbuds Pro
+- Clean Code
+- Yoga Mat Premium
+- Denim Jacket
+- Smart Watch Series 5
+
+## API
+
+### Product lookup (used by the chat UI)
+
+```http
+POST /products/lookup
+Content-Type: application/json
+Accept: application/json
+X-CSRF-TOKEN: <csrf-token-from-page>
+
+{
+  "message": "Wireless Earbuds Pro"
+}
+```
+
+Example success response:
+
+```json
+{
+  "text": "Product: Wireless Earbuds Pro\nSKU: ELEC-EAR-001\n...",
+  "products": [
+    {
+      "id": 1,
+      "name": "Wireless Earbuds Pro",
+      "sku": "ELEC-EAR-001",
+      "description": "Noise-cancelling Bluetooth earbuds with 30h battery.",
+      "price": 79.99,
+      "quantity": 120,
+      "category": "Electronics",
+      "in_stock": true
+    }
+  ]
+}
+```
+
+Partial name matches work (e.g. `earbuds`).
+
+### AI agent invoke (optional)
+
+```http
+POST /chat-bot
+Content-Type: application/json
+Accept: application/json
+X-CSRF-TOKEN: <csrf-token>
+
+{
+  "message": "List all products"
+}
+```
+
+Requires a funded AI provider key. Returns agent `text`, `tool_calls`, and `tool_results`.
+
+## Project structure
+
+```text
+app/
+  Ai/
+    Agents/SalesAssistant.php      # Laravel AI agent
+    Tools/                         # Agent tools (products/categories)
+  Http/Controllers/
+    AgentController.php            # Chat page + agent invoke
+    ProductController.php          # Product lookup API
+resources/views/agent/chat.blade.php   # Chat UI
+routes/web.php
+database/seeders/EcommerceSeeder.php
+config/ai.php
+```
+
+## Routes
+
+| Method | URI | Name | Description |
+|--------|-----|------|-------------|
+| GET | `/` | — | Welcome page (link to chat) |
+| GET | `/chat-bot` | `agent.chat` | Product Chat UI |
+| POST | `/chat-bot` | `agent.chat.invoke` | AI agent prompt |
+| POST | `/products/lookup` | `products.lookup` | Product search by name |
+
+## Database
+
+Default is SQLite (`database/database.sqlite`).
+
+Migrations create:
+
+- Ecommerce tables (categories, products, orders, …)
+- Agent conversation tables (`agent_conversations`, `agent_conversation_messages`) — available for future conversation memory via `RemembersConversations`
+
+Reset local data:
+
+```bash
+php artisan migrate:fresh --seed
+```
+
+## Frontend assets (optional)
+
+The chat page ships with self-contained CSS/JS and works without Vite.
+
+If you want the full Vite stack:
+
+```bash
+npm install
+npm run build
+# or during development:
+composer dev
+```
+
+`composer dev` runs `php artisan serve`, queue worker, logs, and Vite together.
+
+## Troubleshooting
+
+**No products found**  
+Run `php artisan migrate --seed` and confirm rows with:
+
+```bash
+php artisan tinker --execute="echo App\Models\Product::count();"
+```
+
+**419 Page Expired** on POST  
+Use the chat UI (it sends the CSRF token), or include `X-CSRF-TOKEN` / session cookie in API clients.
+
+**AI: insufficient credits / quota**  
+Product Chat still works without AI. For the agent endpoint, top up OpenAI/DeepSeek or set a valid `GEMINI_API_KEY`. Check DeepSeek balance at their platform dashboard; new keys can start at `$0.00`.
+
+**Wrong AI provider**  
+Edit `#[Provider(...)]` on `app/Ai/Agents/SalesAssistant.php` and ensure matching keys exist in `.env`.
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+This project is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
