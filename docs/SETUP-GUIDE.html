@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>AI Agent L13 — Complete Setup Guide</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+         font-size: 11pt; line-height: 1.45; color: #12231a; }
+  h1 { font-size: 22pt; border-bottom: 2px solid #1f6b4a; padding-bottom: .3em; }
+  h2 { font-size: 14pt; color: #1f6b4a; margin-top: 1.4em; page-break-after: avoid; }
+  h3 { font-size: 12pt; margin-top: 1.1em; }
+  code { background: #edf4ef; padding: .1em .35em; border-radius: 3px; font-size: 9.5pt; }
+  pre { background: #12231a; color: #f7fff9; padding: 12px 14px; border-radius: 8px;
+         overflow-x: auto; font-size: 9pt; line-height: 1.4; page-break-inside: avoid; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: .8em 0 1em; font-size: 10pt;
+           page-break-inside: avoid; }
+  th, td { border: 1px solid #d7e0d9; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #edf4ef; }
+  hr { border: 0; border-top: 1px solid #d7e0d9; margin: 1.5em 0; }
+  ul { margin: .4em 0 .8em 1.2em; }
+  li { margin: .2em 0; }
+  a { color: #1f6b4a; }
+  .footer { margin-top: 2em; font-size: 9pt; color: #5f6f66; }
+</style>
+</head>
+<body>
+<h1>AI Agent L13 — Complete Setup Guide</h1>
+
+<p>Step-by-step guide for running this Laravel 13 project with <strong>MySQL</strong>, <strong>Redis</strong>, <strong>Horizon</strong>, <strong>cron</strong>, Product Chat, and the optional AI agent.</p>
+
+<hr/>
+
+<h2>1. What this project includes</h2>
+
+<table>
+<tr><th>Piece</th><th>What it does</th></tr>
+<tr><td>Product Chat (`/chat-bot`)</td><td>Type a product name (or “lowest price” / “highest price”) and get details + stock</td></tr>
+<tr><td>Product API (`POST /products/lookup`)</td><td>Backend used by the chat UI</td></tr>
+<tr><td>MySQL</td><td>Primary database for products and app data</td></tr>
+<tr><td>Redis</td><td>Queue backend for background jobs</td></tr>
+<tr><td>Horizon (`/horizon`)</td><td>Dashboard and workers that process queued jobs</td></tr>
+<tr><td>Scheduler / cron</td><td>Runs Laravel’s schedule every minute (queues `TestJob`)</td></tr>
+<tr><td>SalesAssistant agent</td><td>Optional AI agent (needs API keys with credit)</td></tr>
+</table>
+
+<hr/>
+
+<h2>2. Requirements</h2>
+
+<p>Install on your machine:</p>
+
+<ul>
+<li><strong>Docker Desktop</strong> (Docker + Docker Compose)</li>
+<li><strong>Git</strong></li>
+<li><strong>Composer</strong> + <strong>PHP 8.3+</strong> (optional for local non-Docker commands)</li>
+<li>(Optional) AI keys: Gemini / OpenAI / DeepSeek — only for the AI agent endpoint</li>
+</ul>
+
+<hr/>
+
+<h2>3. Clone and prepare environment</h2>
+
+<pre><code class="lang-bash">
+git clone git@github.com:leoshiva8760/ai-agent-l13.git
+
+cd ai-agent-l13
+
+
+
+cp .env.example .env
+
+</code></pre>
+
+<p>Generate an application key (on the host if PHP/Composer are installed):</p>
+
+<pre><code class="lang-bash">
+composer install
+
+php artisan key:generate
+
+</code></pre>
+
+<p>If you only use Docker, you can run key generation later inside the container:</p>
+
+<pre><code class="lang-bash">
+docker compose run --rm app php artisan key:generate
+
+</code></pre>
+
+<p>Make sure <code>.env</code> has at least:</p>
+
+<pre><code class="lang-env">
+APP_KEY=base64:...          # set by key:generate
+
+APP_URL=http://localhost:8080
+
+APP_PORT=8080
+
+
+
+DB_CONNECTION=mysql
+
+DB_DATABASE=ai_agent
+
+DB_USERNAME=ai_agent
+
+DB_PASSWORD=secret
+
+
+
+QUEUE_CONNECTION=redis
+
+CACHE_STORE=redis
+
+SESSION_DRIVER=file
+
+REDIS_CLIENT=phpredis
+
+</code></pre>
+
+<p><strong>Note:</strong> Inside Docker, Compose overrides <code>DB_HOST=mysql</code> and <code>REDIS_HOST=redis</code> automatically. Your <code>.env</code> can keep <code>DB_HOST=127.0.0.1</code> / <code>REDIS_HOST=127.0.0.1</code> for tools on the host.</p>
+
+<hr/>
+
+<h2>4. Start the full Docker stack</h2>
+
+<pre><code class="lang-bash">
+docker compose up -d --build
+
+</code></pre>
+
+<p>This starts five services:</p>
+
+<table>
+<tr><th>Container</th><th>Service</th><th>Purpose</th></tr>
+<tr><td>`ai-agent-app`</td><td>`app`</td><td>Laravel web app (host **8080** → container 8000)</td></tr>
+<tr><td>`ai-agent-mysql`</td><td>`mysql`</td><td>MySQL 8.4 (host **3316** → container 3306)</td></tr>
+<tr><td>`ai-agent-redis`</td><td>`redis`</td><td>Redis (host **6379**)</td></tr>
+<tr><td>`ai-agent-horizon`</td><td>`horizon`</td><td>Queue workers + Horizon metrics</td></tr>
+<tr><td>`ai-agent-scheduler`</td><td>`scheduler`</td><td>Cron → `php artisan schedule:run`</td></tr>
+</table>
+
+<p>Check status:</p>
+
+<pre><code class="lang-bash">
+docker compose ps
+
+docker compose logs -f app
+
+</code></pre>
+
+<p>On first boot, the <strong>app</strong> container:</p>
+
+<ul>
+<li>Waits until MySQL is healthy  </li>
+<li>Runs <code>php artisan migrate --force</code>  </li>
+<li>Runs <code>php artisan db:seed --force</code> (sample products)  </li>
+<li>Starts the PHP web server  </li>
+</ul>
+
+<hr/>
+
+<h2>5. Open the application</h2>
+
+<p>After containers are <strong>Up</strong> and MySQL is <strong>healthy</strong>:</p>
+
+<table>
+<tr><th>URL</th><th>Use</th></tr>
+<tr><td>http://localhost:8080</td><td>Home</td></tr>
+<tr><td>http://localhost:8080/chat-bot</td><td>Product Chat</td></tr>
+<tr><td>http://localhost:8080/horizon</td><td>Horizon dashboard</td></tr>
+</table>
+
+<hr/>
+
+<h2>6. Use Product Chat (no AI keys needed)</h2>
+
+<ul>
+<li>Open http://localhost:8080/chat-bot  </li>
+<li>In the text box, type a product name, for example:</li>
+</ul>
+<p>   - <code>Wireless Earbuds Pro</code></p>
+<p>   - <code>Clean Code</code></p>
+<p>   - <code>lowest price</code></p>
+<p>   - <code>highest price</code></p>
+<ul>
+<li>Press <strong>Send</strong>  </li>
+<li>The chat calls <code>POST /products/lookup</code> and shows name, SKU, category, <strong>price</strong>, and <strong>quantity in stock</strong></li>
+</ul>
+
+<p>Sample products come from <code>database/seeders/EcommerceSeeder.php</code>.</p>
+
+<hr/>
+
+<h2>7. Test Redis + Horizon + TestJob</h2>
+
+<h3>A. Queue a job over HTTP</h3>
+
+<pre><code class="lang-bash">
+curl -X POST http://localhost:8080/jobs/test \
+
+  -H &quot;Accept: application/json&quot; \
+
+  -H &quot;Content-Type: application/json&quot; \
+
+  -d &#x27;{&quot;message&quot;:&quot;Hello Horizon&quot;}&#x27;
+
+</code></pre>
+
+<p>Expected response:</p>
+
+<pre><code class="lang-json">
+{&quot;queued&quot;:true,&quot;message&quot;:&quot;Hello Horizon&quot;,&quot;hint&quot;:&quot;...&quot;}
+
+</code></pre>
+
+<h3>B. Queue a job from CLI</h3>
+
+<pre><code class="lang-bash">
+docker compose exec app php artisan jobs:test &quot;Hello from CLI&quot;
+
+</code></pre>
+
+<h3>C. Confirm it ran</h3>
+
+<ul>
+<li>Horizon UI: http://localhost:8080/horizon → <strong>Recent Jobs</strong> / <strong>Completed</strong>  </li>
+<li>App log:</li>
+</ul>
+
+<pre><code class="lang-bash">
+docker compose exec app grep &quot;TestJob processed&quot; storage/logs/laravel.log | tail
+
+</code></pre>
+
+<h3>D. Scheduled job</h3>
+
+<p><code>routes/console.php</code> schedules <code>TestJob</code> <strong>every minute</strong>. Cron in the <code>scheduler</code> container runs <code>schedule:run</code>, which queues the job; Horizon processes it.</p>
+
+<pre><code class="lang-bash">
+docker compose exec scheduler tail -f storage/logs/scheduler.log
+
+</code></pre>
+
+<hr/>
+
+<h2>8. Database (MySQL) details</h2>
+
+<table>
+<tr><th>Setting</th><th>In Docker network</th><th>From your Mac</th></tr>
+<tr><td>Host</td><td>`mysql`</td><td>`127.0.0.1`</td></tr>
+<tr><td>Port</td><td>`3306`</td><td>`3316`</td></tr>
+<tr><td>Database</td><td>`ai_agent`</td><td>`ai_agent`</td></tr>
+<tr><td>User</td><td>`ai_agent`</td><td>`ai_agent`</td></tr>
+<tr><td>Password</td><td>`secret`</td><td>`secret`</td></tr>
+<tr><td>Root password</td><td>`rootsecret`</td><td>`rootsecret`</td></tr>
+</table>
+
+<p>Connect with TablePlus / DBeaver / mysql CLI:</p>
+
+<pre><code class="lang-bash">
+mysql -h 127.0.0.1 -P 3316 -u ai_agent -psecret ai_agent
+
+</code></pre>
+
+<p>Reset schema + seed:</p>
+
+<pre><code class="lang-bash">
+docker compose exec app php artisan migrate:fresh --seed
+
+</code></pre>
+
+<hr/>
+
+<h2>9. Optional: AI SalesAssistant agent</h2>
+
+<p>Product Chat <strong>does not</strong> need AI. The AI route is:</p>
+
+<ul>
+<li><code>POST /chat-bot</code> (agent invoke — separate from the product lookup the UI uses by default)</li>
+</ul>
+
+<ul>
+<li>Add keys to <code>.env</code>:</li>
+</ul>
+
+<pre><code class="lang-env">
+GEMINI_API_KEY=...
+
+OPENAI_API_KEY=...
+
+DEEPSEEK_API_KEY=...
+
+</code></pre>
+
+<ul>
+<li>Providers are configured in <code>config/ai.php</code>  </li>
+<li>Agent class: <code>app/Ai/Agents/SalesAssistant.php</code> (<code>#[Provider(...)]</code>)  </li>
+<li>Restart app after changing <code>.env</code>:</li>
+</ul>
+
+<pre><code class="lang-bash">
+docker compose up -d --force-recreate app
+
+</code></pre>
+
+<p>If you see “insufficient credits”, top up the provider — that is billing, not an app bug.</p>
+
+<hr/>
+
+<h2>10. Useful Docker commands</h2>
+
+<pre><code class="lang-bash">
+# Start
+
+docker compose up -d
+
+
+
+# Rebuild after Dockerfile / dependency changes
+
+docker compose up -d --build
+
+
+
+# Logs
+
+docker compose logs -f app horizon scheduler mysql redis
+
+
+
+# Shell into app
+
+docker compose exec app bash
+
+
+
+# Artisan
+
+docker compose exec app php artisan route:list
+
+docker compose exec app php artisan horizon:status
+
+
+
+# Stop
+
+docker compose down
+
+
+
+# Stop and remove DB/Redis volumes (destructive)
+
+docker compose down -v
+
+</code></pre>
+
+<hr/>
+
+<h2>11. Ports used by this project</h2>
+
+<table>
+<tr><th>Host port</th><th>Service</th></tr>
+<tr><td>**8080**</td><td>Laravel app</td></tr>
+<tr><td>**3316**</td><td>MySQL</td></tr>
+<tr><td>**6379**</td><td>Redis</td></tr>
+</table>
+
+<p>Change in <code>.env</code>:</p>
+
+<pre><code class="lang-env">
+APP_PORT=8080
+
+MYSQL_PUBLISH_PORT=3316
+
+REDIS_PUBLISH_PORT=6379
+
+APP_URL=http://localhost:8080
+
+</code></pre>
+
+<p>Then:</p>
+
+<pre><code class="lang-bash">
+docker compose up -d --force-recreate
+
+</code></pre>
+
+<hr/>
+
+<h2>12. Project layout (important paths)</h2>
+
+<pre><code class="lang-text">
+app/
+
+  Ai/Agents/SalesAssistant.php     # optional AI agent
+
+  Ai/Tools/                        # agent tools
+
+  Http/Controllers/
+
+    AgentController.php            # chat page + agent invoke
+
+    ProductController.php          # product lookup / price extremes
+
+  Jobs/TestJob.php                 # sample queue job
+
+  Providers/HorizonServiceProvider.php
+
+docker/
+
+  Dockerfile
+
+  entrypoint.sh                    # migrate/seed, wait MySQL, start roles
+
+  crontab                          # * * * * * schedule:run
+
+docker-compose.yml
+
+routes/web.php
+
+routes/console.php                 # schedule + jobs:test command
+
+config/horizon.php
+
+config/ai.php
+
+database/seeders/EcommerceSeeder.php
+
+docs/AI-Agent-L13-Setup-Guide.pdf  # this guide as PDF
+
+</code></pre>
+
+<hr/>
+
+<h2>13. Troubleshooting</h2>
+
+<table>
+<tr><th>Problem</th><th>Fix</th></tr>
+<tr><td>Port already in use</td><td>Change `APP_PORT` / `MYSQL_PUBLISH_PORT` in `.env`</td></tr>
+<tr><td>App can’t reach MySQL</td><td>Wait for `mysql` healthy: `docker compose ps`</td></tr>
+<tr><td>Redis connection refused from browser</td><td>Use Docker stack (Compose sets `REDIS_HOST=redis`); restart `app`</td></tr>
+<tr><td>No products in chat</td><td>`docker compose exec app php artisan db:seed`</td></tr>
+<tr><td>Horizon empty / jobs stuck</td><td>Check `docker compose logs horizon` and `QUEUE_CONNECTION=redis`</td></tr>
+<tr><td>AI insufficient credits</td><td>Top up Gemini/OpenAI/DeepSeek; Product Chat still works without AI</td></tr>
+<tr><td>419 on POST</td><td>Use CSRF from the page, or use `/jobs/test` (CSRF exempt)</td></tr>
+</table>
+
+<hr/>
+
+<h2>14. Quick verification checklist</h2>
+
+<li class="check">☐ `docker compose ps` → all services Up (mysql/redis healthy)  </li>
+<li class="check">☐ http://localhost:8080/up responds  </li>
+<li class="check">☐ http://localhost:8080/chat-bot shows a product when you type a name  </li>
+<li class="check">☐ `POST /jobs/test` returns `&quot;queued&quot;: true`  </li>
+<li class="check">☐ http://localhost:8080/horizon shows completed `TestJob`  </li>
+<li class="check">☐ Log contains `TestJob processed`  </li>
+
+<hr/>
+
+<p>*Generated for AI Agent L13 — Laravel 13 + MySQL + Redis + Horizon + cron*</p>
+<p class="footer">AI Agent L13 Setup Guide — keep this file with the repository under docs/</p>
+</body>
+</html>
